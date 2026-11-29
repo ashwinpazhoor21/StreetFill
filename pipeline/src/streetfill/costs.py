@@ -29,6 +29,8 @@ keeps A*'s straight-line heuristic admissible (:data:`MIN_FACTOR`).
 
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 from typing import AbstractSet, Mapping
 
@@ -119,6 +121,8 @@ def make_cost(
     """A cost function for :meth:`streetfill.routing.Graph.shortest_path` (use ``min_factor=MIN_FACTOR``)."""
 
     def cost(edge: GraphEdge, forward: bool) -> float:
+        if edge.no_sidewalk:
+            return math.inf  # a safety rule, not a preference (plan 6.5): never routed on
         return edge.length_m * factor(edge, prefs, coverage, used, reuse_penalty)
 
     return cost

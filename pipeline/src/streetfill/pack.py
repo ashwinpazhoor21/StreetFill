@@ -1,8 +1,8 @@
 """Write a street network to a SQLite street pack (product plan 5.3).
 
-Schema version 7 (version 1 had no ``layer`` columns, version 2 no
+Schema version 8 (version 1 had no ``layer`` columns, version 2 no
 neighborhoods, version 3 no elevation, version 4 no highlights, version 5 no
-scenery flags, version 6 no photo sources):
+scenery flags, version 6 no photo sources, version 7 no ``no_sidewalk``):
 
 ``meta(key TEXT PRIMARY KEY, value TEXT)``
     ``schema_version``, ``pipeline_version``, ``built_at`` (UTC ISO 8601),
@@ -27,7 +27,7 @@ scenery flags, version 6 no photo sources):
 ``streets(id, key, name, highway, length_m)``
     One row per street. ``key`` is ``name:<normalized name>`` or ``way:<osm id>``.
 
-``edges(id, street_id, way_id, from_node, to_node, highway, length_m, geometry, layer, neighborhood_id, bridge, elevation, gain_m, loss_m, scenery)``
+``edges(id, street_id, way_id, from_node, to_node, highway, length_m, geometry, layer, neighborhood_id, bridge, elevation, gain_m, loss_m, scenery, no_sidewalk)``
     ``geometry`` is a BLOB of little-endian float64 ``(lat, lon)`` pairs, which
     keeps full precision and is trivial to read in Swift. ``neighborhood_id``
     is NULL for edges in no neighborhood. Negative node ids are boundary
@@ -38,7 +38,10 @@ scenery flags, version 6 no photo sources):
     and ``loss_m`` are summed from it in that direction (swap them for the
     other way). All three are NULL where the model has no data. ``scenery`` is
     bit flags: 1 water within 100 m, 2 beach within 150 m, 4 park within 50 m,
-    8 highlight within 75 m (``streetfill.scenery``).
+    8 highlight within 75 m (``streetfill.scenery``). ``no_sidewalk`` is 1 for a
+    trunk, primary or secondary road mapped with no sidewalk on either side
+    (``streetfill.osm.lacks_sidewalk``): it counts toward coverage, but routes
+    never use it.
 
 ``highlights(id, osm_id, name, category, lat, lon, radius_m, size_m2, wikidata, score, description, photo_url, photo_author, photo_licence, photo_file, photo_page_url, photo_source_url, photo_licence_url)``
     Named places from OSM, best ``score`` first (``streetfill.highlights``).
@@ -78,7 +81,7 @@ if TYPE_CHECKING:
     from .boundaries import Area
     from .highlights import Highlight
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 GRID_CELL_M = 100.0
 ATTRIBUTION = "© OpenStreetMap contributors"
 
@@ -115,7 +118,8 @@ CREATE TABLE edges (
     elevation BLOB,
     gain_m REAL,
     loss_m REAL,
-    scenery INTEGER NOT NULL DEFAULT 0
+    scenery INTEGER NOT NULL DEFAULT 0,
+    no_sidewalk INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX edges_street ON edges(street_id);
 CREATE INDEX edges_layer ON edges(layer);
@@ -326,7 +330,7 @@ def write_pack(
                 ((street_ids[s.key], s.key, s.name, s.highway, s.length_m, s.layer) for s in network.streets),
             )
             con.executemany(
-                "INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     (
                         e.id,
@@ -342,6 +346,7 @@ def write_pack(
                         int(e.bridge),
                         *_elevation_columns(e.elevation),
                         e.scenery,
+                        int(e.no_sidewalk),
                     )
                     for e in network.edges
                 ),

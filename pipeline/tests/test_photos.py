@@ -127,7 +127,7 @@ def test_cache_avoids_repeat_requests(tmp_path):
 def test_pack_stores_photo_and_attribution(tmp_path):
     hs = resolve_photos(highlights(), FakeApis())
     meta = write_pack(GRID, tmp_path / "p.sqlite", highlights=hs)
-    assert meta["schema_version"] == "7" and meta["highlight_photo_count"] == "2"
+    assert meta["schema_version"] == "8" and meta["highlight_photo_count"] == "2"
     con = sqlite3.connect(tmp_path / "p.sqlite")
     row = con.execute("SELECT photo_url, photo_file, photo_author, photo_licence, photo_source_url, description "
                       "FROM highlights WHERE name = 'Oak Street Beach'").fetchone()

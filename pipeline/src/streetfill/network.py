@@ -22,7 +22,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .geo import LatLon, haversine_m
-from .osm import ALL_LAYERS, PATH, STREET, OsmData, Way, _is_yes, layered_ways
+from .osm import ALL_LAYERS, PATH, STREET, OsmData, Way, _is_yes, lacks_sidewalk, layered_ways
 
 #: Road classes from most to least important; a street takes its top class.
 CLASS_RANK = (
@@ -53,6 +53,7 @@ class Edge:
     bridge: bool = False  # bridge or pier: elevation is interpolated, not sampled
     elevation: list[float] | None = None  # set by elevation.add_elevation; metres, whole decimetres
     scenery: int = 0  # bit flags set by scenery.add_scenery
+    no_sidewalk: bool = False  # a major road with no sidewalk: counted, never routed on (osm.lacks_sidewalk)
 
 
 @dataclass
@@ -137,6 +138,7 @@ def build_network(data: OsmData, layers: tuple[str, ...] = ALL_LAYERS) -> Networ
         key = street_key(way, layer)
         highway = way.tags["highway"]
         bridge = _is_yes(way.tags.get("bridge")) or way.tags.get("man_made") == "pier"
+        no_sidewalk = lacks_sidewalk(way.tags)
         split = street_split if layer == STREET else other_split
         street = streets.get(key)
         if street is None:
@@ -165,6 +167,7 @@ def build_network(data: OsmData, layers: tuple[str, ...] = ALL_LAYERS) -> Networ
                             highway=highway,
                             layer=layer,
                             bridge=bridge,
+                            no_sidewalk=no_sidewalk,
                         )
                         edges.append(edge)
                         street.edge_ids.append(edge.id)

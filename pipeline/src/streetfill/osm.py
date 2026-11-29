@@ -92,6 +92,27 @@ PATH_HIGHWAYS = frozenset({"footway", "path", "cycleway", "track", "bridleway"})
 #: through the distance tolerance, so these stay out of both layers.
 SIDEWALK_VALUES = frozenset({"sidewalk", "crossing", "traffic_island", "access_aisle"})
 
+#: Roads too busy to run along without a sidewalk. Mapped with no sidewalk on
+#: either side, they still count toward coverage but routes never use them
+#: (plan 6.5 safety rules).
+NO_SIDEWALK_HIGHWAYS = frozenset({"trunk", "primary", "secondary"})
+NO_SIDEWALK_VALUES = frozenset({"no", "none"})
+
+
+def lacks_sidewalk(tags: Mapping[str, str]) -> bool:
+    """True for a trunk, primary or secondary road mapped with no sidewalk on either side.
+
+    ``sidewalk=no|none``, ``sidewalk:both=no``, or both ``sidewalk:left`` and
+    ``sidewalk:right`` = no. ``sidewalk=separate`` is not "no": the sidewalk is
+    mapped as its own way.
+    """
+    if tags.get("highway") not in NO_SIDEWALK_HIGHWAYS:
+        return False
+    if tags.get("sidewalk") in NO_SIDEWALK_VALUES or tags.get("sidewalk:both") in NO_SIDEWALK_VALUES:
+        return True
+    return tags.get("sidewalk:left") in NO_SIDEWALK_VALUES and tags.get("sidewalk:right") in NO_SIDEWALK_VALUES
+
+
 #: The layers a way can belong to. ``steps`` is routable only and never counts.
 STREET, PATH, STEPS = "street", "path", "steps"
 ALL_LAYERS = (STREET, PATH, STEPS)
