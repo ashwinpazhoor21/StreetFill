@@ -1,6 +1,7 @@
 """Candidate loops for a target distance (plan 6.3). All numbers are [Tune] for the week-3 spike.
 
-1. **Snap the start** to the nearest routable node within 150 m.
+1. **Snap the start** to the nearest point on a street or path within 150 m,
+   splitting that edge there when the point is inside it (``Graph.snap_start``).
 2. **Radius** for a target distance D: ``r = 1.1 · D / (2π)``.
 3. **Waypoints.** For each of K = 24 bearings θ (evenly spaced, plus up to ±5°
    of jitter), W1 sits at distance r on bearing θ and W2 at bearing θ + 60°
@@ -225,14 +226,15 @@ def generate_candidates(
     """Up to ``k`` candidates around ``start``, one per bearing, the best distance fit for each bearing.
 
     ``shape`` is ``"loop"`` or ``"out_and_back"``. Raises ``ValueError`` when no
-    routable node is within 150 m of the start.
+    street or path is within 150 m of the start. The graph may gain a node at
+    the start (``Graph.snap_start``).
     """
     if distance_m <= 0:
         raise ValueError("distance must be positive")
     if shape not in SHAPES:
         raise ValueError(f"shape must be one of {SHAPES}")
     loop = shape == "loop"
-    s = graph.nearest_node(start, START_SNAP_M)
+    s = graph.snap_start(start, START_SNAP_M)
     if s is None:
         raise ValueError("no street or path within 150 m of the start")
     rng = random.Random(seed)

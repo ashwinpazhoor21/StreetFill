@@ -32,6 +32,8 @@ def test_fixture_is_self_contained(fixture):
                   for i, name, cat, lat, lon in fixture["highlights"]]
     coverage = {int(k): v for k, v in fixture["coverage"].items()}
     for case in fixture["cases"]:
+        # a fresh graph per case: snapping the start may split an edge
+        graph = Graph.from_rows(tuple(fixture["origin"]), fixture["pack_edges"])
         prefs = Preferences(**case["preferences"])
         chosen = best_routes(graph, tuple(case["start"]), case["distance_m"], prefs, coverage, highlights,
                              seed=case["seed"], shape=case["shape"])

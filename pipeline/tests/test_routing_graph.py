@@ -150,3 +150,38 @@ def test_split_pieces_share_the_elevation_profile(tmp_path):
     assert g.elevation[pieces[0].u] == parent.elevation[0] and g.elevation[pieces[-1].v] == parent.elevation[-1]
     # the plane rises steadily to the east, so the pieces' climbs add up to the parent's
     assert sum(p.gain_m for p in pieces) == pytest.approx(sum(max(0, b - a) for a, b in zip(parent.elevation, parent.elevation[1:])), abs=0.2)
+
+
+def test_snap_start_splits_a_long_edge(tmp_path):
+    # one 600 m road with no junction near the middle: the start must still snap onto it
+    road = make([(1, {"highway": "residential", "name": "Long Road"}, [(0, 0), (600, 0)])])
+    g = graph_of(road, tmp_path)
+    assert g.nearest_node(PROJ.to_latlon((300, 30))) is None  # no node within 150 m
+    (e,) = [e for e in g.edges.values() if e.layer == "street"]
+    e.gain_m, e.loss_m = 6.0, 2.0
+    g.elevation[e.u], g.elevation[e.v] = 100.0, 106.0
+    nodes = len(g.node_ids)
+
+    s = g.snap_start(PROJ.to_latlon((200, 30)))  # 30 m off the road
+    assert local(g, s) == pytest.approx((200, 0), abs=0.5)
+    assert len(g.node_ids) == nodes + 1 and g.elevation[s] == pytest.approx(102.0, abs=0.1)
+    pieces = sorted((x for x in g.edges.values() if x.layer == "street"), key=lambda x: x.length_m)
+    assert [round(p.length_m) for p in pieces] == [200, 400]
+    assert {p.pack_id for p in pieces} == {e.pack_id} and e.id not in g.edges
+    assert sum(p.gain_m for p in pieces) == pytest.approx(6.0) and pieces[0].gain_m == pytest.approx(2.0)
+    assert {to for to, _, _ in g.adj[s]} == {e.u, e.v}
+    assert all(eid in g.edges for arcs in g.adj for _, eid, _ in arcs)  # no arc points at the old edge
+    r = g.shortest_path(s, e.v)
+    assert r.length_m == pytest.approx(400, abs=0.5)
+
+    assert g.snap_start(PROJ.to_latlon((200, 5))) == s  # snapping again lands on the same node
+    assert len(g.node_ids) == nodes + 1
+
+
+def test_snap_start_at_an_end_or_out_of_reach(tmp_path):
+    g = graph_of(STREETS, tmp_path)
+    nodes, edges = len(g.node_ids), set(g.edges)
+    assert local(g, g.snap_start(PROJ.to_latlon((100.5, -20)))) == pytest.approx((100, 0), abs=0.5)
+    assert g.snap_start(PROJ.to_latlon((0, 600))) is None
+    assert g.snap_start(PROJ.to_latlon((115, 80)), layers=("street",)) is not None  # steps are skipped
+    assert len(g.node_ids) == nodes + 1 and len(set(g.edges) - edges) == 2  # only the last call split
