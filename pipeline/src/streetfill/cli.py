@@ -149,6 +149,9 @@ def cmd_match(args: argparse.Namespace) -> int:
     print(f"matched {s['workouts']} workouts: {km:.1f} of {total:.1f} km covered, "
           f"{s['complete_streets']} streets complete; paths {s['path_covered_m'] / 1000:.1f} of "
           f"{s['path_length_m'] / 1000:.1f} km, {s['complete_trails']} trails complete -> {args.out}")
+    if s["no_route"] or s["indoor"]:
+        print(f"not matched: outdoor workouts with no route in the export {s['no_route']}, "
+              f"indoor workouts {s['indoor']}")
     print(PRIVACY_NOTE, file=sys.stderr)
     return 0
 

@@ -63,14 +63,22 @@ def match_export(
     activities: Iterable[str] = DEFAULT_ACTIVITIES,
     include_indoor: bool = False,
 ) -> dict:
-    """Match every outdoor workout with a route. Returns a JSON-ready result."""
+    """Match every outdoor workout with a route. Returns a JSON-ready result.
+
+    Workouts that cannot be matched are counted in the summary (plan 5.1 step 2):
+    ``no_route`` for outdoor workouts the export has no route points for, and
+    ``indoor`` for indoor workouts, which are skipped.
+    """
     workouts = []
     union: set[tuple[int, int]] = set()
+    no_route = indoor = 0
     for w in export.workouts(activities):
         if w.indoor and not include_indoor:
+            indoor += 1
             continue
         points = export.route_points(w)
         if not points:
+            no_route += 1
             continue
         visited = matcher.match(points)
         union.update(visited)
@@ -97,6 +105,8 @@ def match_export(
             "path_covered_m": round(cov.path_covered_m, 1),
             "path_length_m": round(cov.path_length_m, 1),
             "complete_trails": len(cov.complete_trails),
+            "no_route": no_route,
+            "indoor": indoor,
         },
     }
 

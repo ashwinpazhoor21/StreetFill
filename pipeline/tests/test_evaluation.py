@@ -56,6 +56,8 @@ def write_export(root, runs):
         # an indoor treadmill run with a stray route must be ignored
         (folder / "workout-routes" / "treadmill.gpx").write_text(gpx_for(line((0, -100), (0, 180)), BASE))
         fh.write(workout_xml(len(runs), "Running", route="treadmill.gpx", legacy_distance=True, indoor=True))
+        # an outdoor run recorded without GPS: no route to match
+        fh.write(workout_xml(len(runs) + 1, "Running", route=None, legacy_distance=True, indoor=False))
         fh.write("</HealthData>\n")
     return folder
 
@@ -85,6 +87,7 @@ def test_match_export(toy):
         result = match_export(matcher, hx)
     assert result["schema"] == 1
     assert result["summary"]["workouts"] == 2  # the indoor run is skipped
+    assert result["summary"]["no_route"] == 1 and result["summary"]["indoor"] == 1
     pred = predicted_ran(result)
     assert pred[MAIN_MID] and pred[PAR_WEST]
     assert not pred[MAIN_WEST] and not pred[CROSS_SOUTH]
@@ -187,7 +190,9 @@ def test_cli_gate1_workflow(toy, tmp_path, capsys):
     pack, export = toy
     result = tmp_path / "match.json"
     assert main(["match", "--pack", str(pack), "--export", str(export), "--out", str(result)]) == 0
-    assert "matched 2 workouts" in capsys.readouterr().out
+    text = capsys.readouterr().out
+    assert "matched 2 workouts" in text
+    assert "not matched: outdoor workouts with no route in the export 1, indoor workouts 1" in text
 
     out_dir = tmp_path / "labels"
     assert main(["label-sheet", "--pack", str(pack), "--export", str(export), "--out-dir", str(out_dir)]) == 0
