@@ -28,8 +28,10 @@ def test_out_and_back_on_the_grid(city):  # noqa: F811
     assert sum(c.fits() for c in cands) >= 0.8 * len(cands), [round(c.distance_error, 3) for c in cands]
     for c in cands:
         out, back = legs(city, c)
-        # on an open grid the return finds a different way home
-        assert not {e for e, _ in out} & {e for e, _ in back}
+        # on an open grid the return finds a different way home, apart from the
+        # short pieces either side of the mid-block start
+        at_start = {eid for _, eid, _ in city.adj[c.waypoints[0]]}
+        assert not ({e for e, _ in out} & {e for e, _ in back}) - at_start
     with pytest.raises(ValueError):
         generate_candidates(city, START, 5000, shape="figure_eight")
 

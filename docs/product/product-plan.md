@@ -436,7 +436,7 @@ cost(e) = length(e) × max(0.15, 1 + T(e) + Q(e) + R(e) − N(e) − V(e))
 | **V**, scenery | Chips | +0.5 for each selected flag present on the edge, capped at 0.8 |
 
 ### 6.3 Candidate generation (loop)
-1. **Snap the start** to the nearest routable node within 150 m.
+1. **Snap the start** to the nearest point on a street or path within 150 m, splitting that edge there if the point is mid-block.
 2. **Radius.** For a target distance D: `r = 1.1 · D / (2π)`.
 3. **Waypoints.** For each of K = 24 bearings θ (evenly spaced plus jitter), place waypoint W1 at distance r on bearing θ and W2 at bearing θ + 60° (±15° jitter).
 4. **Snap waypoints to rewarding nodes.** Snap each waypoint to the highest-reward node within 200 m, where reward = new edges nearby + selected scenery + highlights.

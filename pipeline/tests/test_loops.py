@@ -95,3 +95,18 @@ def test_generation_is_quick(city):
     t0 = time.perf_counter()
     generate_candidates(city, START, 8000, seed=6)
     assert time.perf_counter() - t0 < 30
+
+
+def test_start_mid_block_on_a_long_road(tmp_path):
+    # a 1.2 x 0.4 km block whose nearest junction is 600 m from the start: snapping used to fail here
+    block = make([(1, {"highway": "residential", "name": "Long Road"}, [(0, 0), (1200, 0)]),
+                  (2, {"highway": "residential", "name": "East Lane"}, [(1200, 0), (1200, 400)]),
+                  (3, {"highway": "residential", "name": "Back Road"}, [(1200, 400), (0, 400)]),
+                  (4, {"highway": "residential", "name": "West Lane"}, [(0, 400), (0, 0)])])
+    g = graph_of(block, tmp_path)
+    start = PROJ.to_latlon((600, -20))
+    cands = generate_candidates(g, start, 3200, seed=1)
+    assert cands
+    for c in cands:
+        assert PROJ.to_xy(g.coords[c.waypoints[0]]) == pytest.approx((600, 0), abs=0.5) and closed(g, c)
+    assert any(abs(c.length_m - 3200) < 1 for c in cands)  # once round the block, from where the runner stands

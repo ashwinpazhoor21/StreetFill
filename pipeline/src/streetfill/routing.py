@@ -43,6 +43,8 @@ from .pack import decode_elevation, decode_geometry
 
 CONNECTOR_M = 15.0
 NODE_CELL_M = 100.0
+SNAP_LAYERS = ("street", "path")  # a route starts on a street or path, not on steps or a connector
+SPLIT_MIN_M = 1.0  # a start this close to an edge end uses that end instead of splitting
 
 
 @dataclass
@@ -116,6 +118,7 @@ class Graph:
         for e in edges:
             self._link(e)
         self._grid: dict[tuple[int, int], list[int]] = {}
+        self._edges_by_cell: dict[tuple[int, int], list[int]] | None = None
         for i, (x, y) in enumerate(self.xy):
             self._grid.setdefault(self._cell(x, y), []).append(i)
 
@@ -267,6 +270,98 @@ class Graph:
         xy = self.projection.to_xy(at)
         best = min(((math.dist(xy, self.xy[i]), i) for i in self.nodes_near(xy, max_m)), default=None)
         return best[1] if best and best[0] <= max_m else None
+
+    def _edge_cells(self) -> dict[tuple[int, int], list[int]]:
+        """Grid of edge ids by the cells their segments' bounding boxes overlap, built on first use."""
+        if self._edges_by_cell is None:
+            cells: dict[tuple[int, int], list[int]] = {}
+            for e in self.edges.values():
+                pts = [self.projection.to_xy(p) for p in e.coords] or [self.xy[e.u], self.xy[e.v]]
+                seen: set[tuple[int, int]] = set()
+                for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                    c0, r0 = self._cell(min(x0, x1), min(y0, y1))
+                    c1, r1 = self._cell(max(x0, x1), max(y0, y1))
+                    seen.update((cx, cy) for cx in range(c0, c1 + 1) for cy in range(r0, r1 + 1))
+                for c in seen:
+                    cells.setdefault(c, []).append(e.id)
+            self._edges_by_cell = cells
+        return self._edges_by_cell
+
+    def snap_start(self, at: LatLon, max_m: float = 150.0, layers: tuple[str, ...] = SNAP_LAYERS) -> int | None:
+        """The node a route from ``at`` starts at, or None (plan 6.3 step 1).
+
+        The start snaps to the nearest point on a street or path edge within
+        ``max_m``. A point inside an edge (more than 1 m from both ends) splits
+        the edge there, so the graph gains a node and the route starts where
+        the runner is rather than at a junction that may be far along the road.
+        Both pieces keep the pack edge id; rise and fall split in proportion.
+        """
+        p = self.projection.to_xy(at)
+        x, y = p
+        c0, r0 = self._cell(x - max_m, y - max_m)
+        c1, r1 = self._cell(x + max_m, y + max_m)
+        grid = self._edge_cells()
+        ids = {eid for cx in range(c0, c1 + 1) for cy in range(r0, r1 + 1) for eid in grid.get((cx, cy), ())}
+        best: tuple[float, int, int, float] | None = None  # (distance, edge id, segment, t)
+        for eid in sorted(ids):
+            e = self.edges[eid]
+            if e.layer not in layers or len(e.coords) < 2:
+                continue
+            pts = [self.projection.to_xy(q) for q in e.coords]
+            for k, (a, b) in enumerate(zip(pts, pts[1:])):
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                seg2 = dx * dx + dy * dy
+                t = 0.0 if seg2 == 0 else max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / seg2))
+                d = math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy))
+                if d <= max_m and (best is None or d < best[0]):
+                    best = (d, eid, k, t)
+        if best is None:
+            return None
+        _, eid, k, t = best
+        return self._split(self.edges[eid], k, t)
+
+    def _split(self, e: GraphEdge, k: int, t: float) -> int:
+        """Split ``e`` at fraction ``t`` of segment ``k``; return the node there (an end if within 1 m)."""
+        pts = [self.projection.to_xy(q) for q in e.coords]
+        seg = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+        total = sum(seg)
+        along = sum(seg[:k]) + t * seg[k]
+        if along <= SPLIT_MIN_M:
+            return e.u
+        if total - along <= SPLIT_MIN_M:
+            return e.v
+        a, b = e.coords[k], e.coords[k + 1]
+        mid: LatLon = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        f = along / total
+        eu, ev = self.elevation[e.u], self.elevation[e.v]
+        n = len(self.node_ids)
+        self.node_ids.append(min([0, *self.node_ids]) - 1)
+        self.coords.append(mid)
+        self.elevation.append(eu + (ev - eu) * f if eu is not None and ev is not None else None)
+        self.xy.append(self.projection.to_xy(mid))
+        self.adj.append([])
+        self._grid.setdefault(self._cell(*self.xy[n]), []).append(n)
+
+        self.adj[e.u] = [arc for arc in self.adj[e.u] if arc[1] != e.id]
+        self.adj[e.v] = [arc for arc in self.adj[e.v] if arc[1] != e.id]
+        del self.edges[e.id]
+        first_id = min([0, *self.edges]) - 1
+
+        def part(value: float | None, share: float) -> float | None:
+            return None if value is None else round(value * share, 1)
+
+        pieces = [
+            GraphEdge(first_id, e.u, n, e.length_m * f, e.highway, e.layer, e.street_id, part(e.gain_m, f),
+                      part(e.loss_m, f), e.scenery, e.neighborhood_id, [*e.coords[: k + 1], mid], e.pack_id),
+            GraphEdge(first_id - 1, n, e.v, e.length_m * (1 - f), e.highway, e.layer, e.street_id,
+                      part(e.gain_m, 1 - f), part(e.loss_m, 1 - f), e.scenery, e.neighborhood_id,
+                      [mid, *e.coords[k + 1 :]], e.pack_id),
+        ]
+        for piece in pieces:
+            self.edges[piece.id] = piece
+            self._link(piece)
+        self._edges_by_cell = None
+        return n
 
     def components(self) -> list[int]:
         """Sizes of the connected components, largest first."""

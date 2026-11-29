@@ -15,7 +15,8 @@ the same seed. A route fixture is one self-contained JSON document:
   candidates generated and the chosen routes. Each route lists its arcs in order
   as ``[pack_id or null for a connector, from_lat, from_lon, to_lat, to_lon,
   length_m]``, so the comparison does not depend on how either side numbers the
-  pieces of split edges.
+  pieces of split edges. Each case starts from a freshly built graph, because
+  snapping the start may split the edge it lands on (``Graph.snap_start``).
 
 The pack is synthetic: a 2.4 km grid with a primary road, footways (one meeting
 a street mid-block, one ending at the kerb, one cutting across blocks), a hill,
@@ -30,7 +31,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from . import costs, loops, scoring
+from . import costs, loops, routing, scoring
 from .costs import Preferences
 from .geo import XY, LocalProjection
 from .highlights import Highlight
@@ -140,7 +141,7 @@ def _coverage(graph: Graph) -> dict[int, float]:
 
 def _constants() -> dict:
     out = {}
-    for mod in (costs, loops, scoring):
+    for mod in (costs, loops, scoring, routing):
         for k, v in vars(mod).items():
             if k.isupper() and isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[f"{mod.__name__.rsplit('.', 1)[1]}.{k}"] = v
@@ -182,6 +183,7 @@ def builtin_route_fixture() -> dict:
     cases = []
     for name, start_xy, distance, shape, prefs, seed in CASES:
         start = proj.to_latlon(start_xy)
+        graph = Graph.from_rows(origin, [(*r[:7], [tuple(p) for p in r[7]], *r[8:]) for r in pack_edges])
         cands = loops.generate_candidates(graph, start, distance, prefs, coverage, highlights=hl_points,
                                           seed=seed, shape=shape)
         chosen = scoring.best_routes(graph, start, distance, prefs, coverage, hl_points, seed=seed, shape=shape)
