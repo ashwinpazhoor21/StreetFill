@@ -239,6 +239,7 @@ def cmd_build_pack(args: argparse.Namespace) -> int:
         )
 
     network = build_network(data)
+    sidepaths = len(network.sidepaths)
     if network.edges and (city or hoods):
         network = assign_areas(network, city=city, neighborhoods=hoods)
     if not network.edges:
@@ -309,6 +310,8 @@ def cmd_build_pack(args: argparse.Namespace) -> int:
     )
     if city:
         print(f"clipped to {city.name}")
+    if sidepaths:
+        print(f"left out {sidepaths} paths mapped beside a street; runs there count for the street")
     if elevation_note:
         print(elevation_note)
     if args.osm_features or args.fetch_features:

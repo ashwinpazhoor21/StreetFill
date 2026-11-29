@@ -349,7 +349,7 @@ The pack now holds **two layers**:
   - `footway` (not `footway=sidewalk` or `crossing`), `path`, `cycleway` where foot is allowed, `track`, `bridleway` where foot is allowed
   - `steps`: routable only, with a cost penalty
   - Named paths become trails with their own percentage (for example "Lakefront Trail"). Unnamed paths add to miles only.
-  - Sidewalks mapped separately stay out of both layers, because a run along a sidewalk is credited to its street through the distance tolerance.
+  - Sidewalks mapped separately stay out of both layers, because a run along a sidewalk is credited to its street through the distance tolerance. This includes paths mapped beside a street without the sidewalk tag: unnamed or named after the street, within 20 m and parallel for at least 80% of their length [Tune], or tagged `is_sidepath=yes`.
 - **Revised decision on paths.** In revision 1 paths did not count at all. Beach and lakefront paths are exactly what the owner wants to run, so they now count, in their own figure. The street percentage stays streets-only (decision D7).
 - **Routing graph.** The routable graph = streets + paths + short crossing connectors.
 
