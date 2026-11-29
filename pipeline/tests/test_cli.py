@@ -153,6 +153,16 @@ def test_routes_rejects_bad_input(tmp_path, capsys, args, message):
     assert message in capsys.readouterr().err
 
 
+def test_routes_says_when_nothing_fits(tmp_path, capsys):
+    pack, proj = _grid_pack(tmp_path)  # a 3 x 3 km grid: a 40 km loop cannot fit in it
+    lat, lon = proj.to_latlon((10, -5))
+    out = tmp_path / "o"
+    assert main(["routes", "--pack", str(pack), "--start", f"{lat},{lon}", "--distance", "40km",
+                 "--out-dir", str(out)]) == 1
+    assert "no route within 5% of 40km" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_parse_helpers():
     from streetfill.cli import parse_distance, parse_scenery, parse_terrain
     from streetfill.scenery import HIGHLIGHT, PARK, WATER

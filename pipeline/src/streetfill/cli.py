@@ -650,6 +650,7 @@ def cmd_routes(args: argparse.Namespace) -> int:
     from .annotation import NeighborhoodCoverage, load_neighborhood_names
     from .costs import Preferences, coverage_from_result
     from .evaluation import load_result
+    from .loops import FIT_TOLERANCE
     from .preview import M_PER_MI, _pct, write_preview
     from .routing import Graph
     from .scoring import best_routes, load_highlights
@@ -674,12 +675,14 @@ def cmd_routes(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if not chosen:
+        print(f"error: no route within {FIT_TOLERANCE:.0%} of {args.distance} from this start; "
+              "try another distance or start", file=sys.stderr)
+        return 1
     names = load_neighborhood_names(args.pack)
     hoods = NeighborhoodCoverage(graph, coverage, names)
     paths = write_preview(args.out_dir, graph, chosen, distance_m, coverage, highlights, title=args.title,
                           neighborhoods=names)
-    if not chosen:
-        print("no routes found for this start and distance")
     for i, ch in enumerate(chosen, 1):
         c, s = ch.candidate, ch.score
         gain = f"{s.gain_m * 3.28084:.0f} ft" if s.gain_m is not None else "no elevation"

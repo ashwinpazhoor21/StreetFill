@@ -160,3 +160,11 @@ def test_best_routes_on_the_grid(city):  # noqa: F811
         assert a.candidate.fits()
         for b in chosen[i + 1:]:
             assert overlap(city, a.candidate, b.candidate) < MAX_OVERLAP
+
+
+def test_only_routes_within_the_fit_tolerance_are_offered(block):
+    # the block is a 1 km loop: 1 km is offered, but 2 km has nothing within 5%
+    start = PROJ.to_latlon((150, -10))
+    chosen = best_routes(block, start, LOOP_M, seed=1)
+    assert chosen and all(abs(c.candidate.distance_error) <= 0.05 for c in chosen)
+    assert best_routes(block, start, 2 * LOOP_M, seed=1) == []

@@ -27,6 +27,10 @@ For each candidate (lower is better)::
   it arrived on, which is how a route goes in and out of a dead end.
   An out-and-back's turnaround is expected, so one is not counted.
 
+**Only routes that fit.** A candidate more than 5% from the target distance
+(the fit tolerance) is never offered, whatever its score: Gate 2 requires
+every route within ±5%.
+
 **Choosing three.** The best-scoring candidate first, then the next best whose
 overlap with every route already chosen is under 40%, until there are three.
 Overlap is the length of the edges two routes share divided by the shorter
@@ -236,12 +240,17 @@ def best_routes(
     n: int = 3,
     shape: str = "loop",
 ) -> list[Choice]:
-    """Generate the 6.3 candidates, score them (6.4) and choose up to ``n`` different ones."""
+    """Generate the 6.3 candidates, score them (6.4) and choose up to ``n`` different ones.
+
+    Only candidates within the fit tolerance of ``distance_m`` are chosen, so the
+    result is empty when none fits.
+    """
     grid = HighlightGrid(highlights)
     turnarounds = 1 if shape == "out_and_back" else 0
     scored = [
         Choice(c, score_route(graph, c.arcs, distance_m, prefs, coverage, grid, turnarounds=turnarounds))
         for c in generate_candidates(graph, start, distance_m, prefs, coverage, highlights=highlights,
                                      seed=seed, shape=shape)
+        if c.fits()
     ]
     return choose(graph, scored, n)
