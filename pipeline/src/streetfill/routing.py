@@ -62,6 +62,7 @@ class GraphEdge:
     neighborhood_id: int | None = None
     coords: list[LatLon] = field(default_factory=list, repr=False)
     pack_id: int | None = None  # the pack edge this is (part of); None for connectors
+    no_sidewalk: bool = False  # a major road with no sidewalk: never routed on (costs.make_cost)
 
     def rise(self, forward: bool) -> float | None:
         if self.gain_m is None:
@@ -142,14 +143,14 @@ class Graph:
             meta = dict(con.execute("SELECT key, value FROM meta"))
             rows = con.execute(
                 "SELECT id, street_id, from_node, to_node, highway, length_m, layer, geometry, elevation, "
-                "gain_m, loss_m, scenery, neighborhood_id FROM edges ORDER BY id"
+                "gain_m, loss_m, scenery, neighborhood_id, no_sidewalk FROM edges ORDER BY id"
             ).fetchall()
         finally:
             con.close()
         decoded = [
             (eid, sid, a, b, hw, length, layer, decode_geometry(blob),
-             decode_elevation(ele_blob) if ele_blob else None, gain, loss, scenery or 0, hood)
-            for eid, sid, a, b, hw, length, layer, blob, ele_blob, gain, loss, scenery, hood in rows
+             decode_elevation(ele_blob) if ele_blob else None, gain, loss, scenery or 0, hood, no_sw)
+            for eid, sid, a, b, hw, length, layer, blob, ele_blob, gain, loss, scenery, hood, no_sw in rows
         ]
         return cls.from_rows((float(meta["origin_lat"]), float(meta["origin_lon"])), decoded, connectors=connectors)
 
@@ -158,7 +159,8 @@ class Graph:
         """Build from decoded pack edge rows, in pack id order.
 
         Each row: ``(id, street_id, from_node, to_node, highway, length_m, layer,
-        geometry, elevation profile or None, gain_m, loss_m, scenery, neighborhood_id)``.
+        geometry, elevation profile or None, gain_m, loss_m, scenery, neighborhood_id,
+        no_sidewalk)``.
         The route fixtures store exactly these rows, so the Swift port builds the
         same graph from them.
         """
@@ -182,17 +184,18 @@ class Graph:
 
         decoded = [(*r[:7], [tuple(p) for p in r[7]], *r[8:]) for r in rows]  # points as tuples
         ends: dict[LatLon, int] = {}  # end coordinate -> pack node id
-        for _, _, a, b, _, _, _, geom, _, _, _, _, _ in decoded:
+        for _, _, a, b, _, _, _, geom, *_ in decoded:
             ends.setdefault(geom[0], a)
             ends.setdefault(geom[-1], b)
 
         next_piece = -1
-        for eid, sid, a, b, hw, length, layer, geom, profile, gain, loss, scenery, hood in decoded:
+        for eid, sid, a, b, hw, length, layer, geom, profile, gain, loss, scenery, hood, no_sw in decoded:
+            no_sw = bool(no_sw)
             cuts = [k for k in range(1, len(geom) - 1) if geom[k] in ends]
             if not cuts:
                 u = node(a, geom[0], profile[0] if profile else None)
                 v = node(b, geom[-1], profile[-1] if profile else None)
-                edges.append(GraphEdge(eid, u, v, length, hw, layer, sid, gain, loss, scenery, hood, geom, eid))
+                edges.append(GraphEdge(eid, u, v, length, hw, layer, sid, gain, loss, scenery, hood, geom, eid, no_sw))
                 continue
             seg = [haversine_m(p, q) for p, q in zip(geom, geom[1:])]
             total = sum(seg) or 1.0
@@ -210,7 +213,7 @@ class Graph:
                 v = node(pid_b, piece[-1], sub[-1] if sub else None)
                 g_up, g_down = _rise_fall(sub) if sub else (None, None)
                 edges.append(GraphEdge(next_piece, u, v, at[k1] - at[k0], hw, layer, sid, g_up, g_down, scenery,
-                                       hood, piece, eid))
+                                       hood, piece, eid, no_sw))
                 next_piece -= 1
         graph = cls(node_ids, coords, elevation, edges, proj)
         if connectors:
@@ -291,7 +294,7 @@ class Graph:
         """The node a route from ``at`` starts at, or None (plan 6.3 step 1).
 
         The start snaps to the nearest point on a street or path edge within
-        ``max_m``. A point inside an edge (more than 1 m from both ends) splits
+        ``max_m``, never onto a road routes may not use (``no_sidewalk``). A point inside an edge (more than 1 m from both ends) splits
         the edge there, so the graph gains a node and the route starts where
         the runner is rather than at a junction that may be far along the road.
         Both pieces keep the pack edge id; rise and fall split in proportion.
@@ -305,7 +308,7 @@ class Graph:
         best: tuple[float, int, int, float] | None = None  # (distance, edge id, segment, t)
         for eid in sorted(ids):
             e = self.edges[eid]
-            if e.layer not in layers or len(e.coords) < 2:
+            if e.layer not in layers or e.no_sidewalk or len(e.coords) < 2:
                 continue
             pts = [self.projection.to_xy(q) for q in e.coords]
             for k, (a, b) in enumerate(zip(pts, pts[1:])):
@@ -352,10 +355,11 @@ class Graph:
 
         pieces = [
             GraphEdge(first_id, e.u, n, e.length_m * f, e.highway, e.layer, e.street_id, part(e.gain_m, f),
-                      part(e.loss_m, f), e.scenery, e.neighborhood_id, [*e.coords[: k + 1], mid], e.pack_id),
+                      part(e.loss_m, f), e.scenery, e.neighborhood_id, [*e.coords[: k + 1], mid], e.pack_id,
+                      e.no_sidewalk),
             GraphEdge(first_id - 1, n, e.v, e.length_m * (1 - f), e.highway, e.layer, e.street_id,
                       part(e.gain_m, 1 - f), part(e.loss_m, 1 - f), e.scenery, e.neighborhood_id,
-                      [mid, *e.coords[k + 1 :]], e.pack_id),
+                      [mid, *e.coords[k + 1 :]], e.pack_id, e.no_sidewalk),
         ]
         for piece in pieces:
             self.edges[piece.id] = piece

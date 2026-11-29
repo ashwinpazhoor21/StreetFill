@@ -85,7 +85,7 @@ def test_stage_writes_gzip_hash_manifest_and_preview(pack, tmp_path):
     gz = out / entry["path"]
     assert gzip.decompress(gz.read_bytes()) == pack.read_bytes()
     assert entry["sha256"] == hashlib.sha256(gz.read_bytes()).hexdigest() and entry["bytes"] == gz.stat().st_size
-    assert entry["name"] == "17" and entry["pack_schema"] == 7  # the pack's city_name and len(entry["bbox"]) == 4
+    assert entry["name"] == "17" and entry["pack_schema"] == 8  # the pack's city_name and len(entry["bbox"]) == 4
     assert (out / entry["preview"]).read_text().startswith("<!doctype html>")
     manifest = load_manifest(out / "manifest.json")
     assert manifest["schema"] == 1 and [c["id"] for c in manifest["cities"]] == ["test-city"]

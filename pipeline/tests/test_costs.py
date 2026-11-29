@@ -132,3 +132,39 @@ def test_reuse_penalty_avoids_edges_already_in_the_route(tmp_path):
     used = {e for e, _ in out.arcs}
     back = g.shortest_path(b, a, make_cost(Preferences(), used=used), min_factor=MIN_FACTOR)
     assert not used & {e for e, _ in back.arcs}  # the loop comes home a different way
+
+
+def test_lacks_sidewalk():
+    from streetfill.osm import lacks_sidewalk
+
+    assert lacks_sidewalk({"highway": "primary", "sidewalk": "no"})
+    assert lacks_sidewalk({"highway": "secondary", "sidewalk": "none"})
+    assert lacks_sidewalk({"highway": "trunk", "sidewalk:both": "no"})
+    assert lacks_sidewalk({"highway": "primary", "sidewalk:left": "no", "sidewalk:right": "no"})
+    assert not lacks_sidewalk({"highway": "primary", "sidewalk:left": "no", "sidewalk:right": "yes"})
+    assert not lacks_sidewalk({"highway": "primary", "sidewalk": "separate"})  # mapped as its own way
+    assert not lacks_sidewalk({"highway": "primary"})  # unknown is not "no"
+    assert not lacks_sidewalk({"highway": "residential", "sidewalk": "no"})  # quiet streets are fine
+
+
+def test_roads_without_a_sidewalk_are_never_routed_on(tmp_path):
+    import math
+    import sqlite3
+
+    # the direct road has no sidewalk; the detour is 25% longer
+    net = make([
+        (1, {"highway": "primary", "name": "Big Road", "sidewalk": "no"}, [(0, 0), (400, 0)]),
+        (2, {"highway": "residential", "name": "Side Street"}, [(0, 0), (0, 50), (400, 50), (400, 0)]),
+    ])
+    g = graph_of(net, tmp_path)
+    con = sqlite3.connect(tmp_path / "p.sqlite")
+    assert dict(con.execute("SELECT highway, no_sidewalk FROM edges")) == {"primary": 1, "residential": 0}
+    con.close()
+    big = next(e for e in g.edges.values() if e.highway == "primary")
+    assert big.no_sidewalk and make_cost(Preferences())(big, True) == math.inf
+    a, b = node_at(g, (0, 0)), node_at(g, (400, 0))
+    assert route_streets(g, a, b, make_cost(Preferences(terrain=1.0, newness=1.0))) == {"residential"}
+    # it still counts for coverage: the matcher sees it like any other street
+    from streetfill.matcher import Matcher
+
+    assert big.pack_id in Matcher.from_pack(tmp_path / "p.sqlite").edges

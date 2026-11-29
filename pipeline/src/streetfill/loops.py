@@ -210,8 +210,9 @@ def _area(graph: Graph, start: int, radius_m: float) -> set[int]:
     seen, stack = {start}, [start]
     while stack:
         a = stack.pop()
-        for b, _, _ in graph.adj[a]:
-            if b not in seen and (a in disk or b in disk):  # the edge is usable (see _loop)
+        for b, eid, _ in graph.adj[a]:
+            # the edge is usable: inside the area (see _loop) and not a road routes avoid
+            if b not in seen and (a in disk or b in disk) and not graph.edges[eid].no_sidewalk:
                 seen.add(b)
                 stack.append(b)
     return disk & seen

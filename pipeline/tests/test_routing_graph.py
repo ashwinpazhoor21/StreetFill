@@ -185,3 +185,11 @@ def test_snap_start_at_an_end_or_out_of_reach(tmp_path):
     assert g.snap_start(PROJ.to_latlon((0, 600))) is None
     assert g.snap_start(PROJ.to_latlon((115, 80)), layers=("street",)) is not None  # steps are skipped
     assert len(g.node_ids) == nodes + 1 and len(set(g.edges) - edges) == 2  # only the last call split
+
+
+def test_snap_start_skips_roads_without_a_sidewalk(tmp_path):
+    net = make([(1, {"highway": "primary", "name": "Big Road", "sidewalk": "no"}, [(0, 0), (400, 0)]),
+                (2, {"highway": "residential", "name": "Side Street"}, [(0, 60), (400, 60)])])
+    g = graph_of(net, tmp_path)
+    s = g.snap_start(PROJ.to_latlon((200, 10)))  # 10 m from the big road, 50 m from the side street
+    assert local(g, s) == pytest.approx((200, 60), abs=0.5)

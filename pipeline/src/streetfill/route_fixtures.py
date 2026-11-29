@@ -7,7 +7,8 @@ the same seed. A route fixture is one self-contained JSON document:
 * ``constants``: every [Tune] value of the cost, loop and scoring code, for reference;
 * ``pack_edges``: the pack's edge rows, decoded, in id order: ``[id, street_id,
   from_node, to_node, highway, length_m, layer, geometry [[lat, lon], ...],
-  elevation profile in metres or null, gain_m, loss_m, scenery, neighborhood_id]``.
+  elevation profile in metres or null, gain_m, loss_m, scenery, neighborhood_id,
+  no_sidewalk]``. Edges with ``no_sidewalk`` = 1 are never routed on.
   :meth:`streetfill.routing.Graph.from_rows` builds the graph from exactly these;
 * ``highlights``: ``[id, name, category, lat, lon]``;
 * ``coverage``: pack edge id → covered fraction (edges not listed are 0);
@@ -18,9 +19,9 @@ the same seed. A route fixture is one self-contained JSON document:
   pieces of split edges. Each case starts from a freshly built graph, because
   snapping the start may split the edge it lands on (``Graph.snap_start``).
 
-The pack is synthetic: a 2.4 km grid with a primary road, footways (one meeting
-a street mid-block, one ending at the kerb, one cutting across blocks), a hill,
-a waterfront, a park and three highlights.
+The pack is synthetic: a 2.4 km grid with a primary road (its western half has
+no sidewalk), footways (one meeting a street mid-block, one ending at the kerb,
+one cutting across blocks), a hill, a waterfront, a park and three highlights.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from .route_highlights import load_highlights
 from .routing import Graph
 from .scenery import HIGHLIGHT, PARK, WATER
 
-SCHEMA = 1
+SCHEMA = 2
 ORIGIN = (41.9, -87.65)
 HALF = 1200
 BLOCK = 150
@@ -88,8 +89,12 @@ def _network(proj: LocalProjection):
 
     span = range(-HALF, HALF + 1, VERTEX)
     for i, c in enumerate(range(-HALF, HALF + 1, BLOCK)):
-        hw = "primary" if c == 0 else "residential"
-        way(100 + i, {"highway": hw, "name": "Grand Avenue" if c == 0 else f"Street {i}"}, [(x, c) for x in span])
+        if c == 0:  # the primary road; its western half is mapped with no sidewalk
+            way(100 + i, {"highway": "primary", "name": "Grand Avenue", "sidewalk": "no"},
+                [(x, c) for x in span if x <= 0])
+            way(400, {"highway": "primary", "name": "Grand Avenue"}, [(x, c) for x in span if x >= 0])
+        else:
+            way(100 + i, {"highway": "residential", "name": f"Street {i}"}, [(x, c) for x in span])
         way(200 + i, {"highway": "residential", "name": f"Avenue {i}"}, [(c, y) for y in span])
     way(301, {"highway": "footway", "name": "Mid-block Walk"}, [(75, 600), (75, 675), (75, 750)])
     way(302, {"highway": "footway", "name": "Kerb Walk"}, [(600, 308), (600, 420)])  # stops 8 m short
@@ -167,7 +172,7 @@ def builtin_route_fixture() -> dict:
             meta = dict(con.execute("SELECT key, value FROM meta"))
             rows = con.execute(
                 "SELECT id, street_id, from_node, to_node, highway, length_m, layer, geometry, elevation, "
-                "gain_m, loss_m, scenery, neighborhood_id FROM edges ORDER BY id").fetchall()
+                "gain_m, loss_m, scenery, neighborhood_id, no_sidewalk FROM edges ORDER BY id").fetchall()
             hl_rows = con.execute("SELECT id, name, category, lat, lon FROM highlights ORDER BY id").fetchall()
         finally:
             con.close()
@@ -176,8 +181,8 @@ def builtin_route_fixture() -> dict:
         hl_points = load_highlights(pack, graph.projection)
     pack_edges = [
         [eid, sid, a, b, hw, length, layer, [list(p) for p in decode_geometry(blob)],
-         decode_elevation(ele) if ele else None, gain, loss, scenery, hood]
-        for eid, sid, a, b, hw, length, layer, blob, ele, gain, loss, scenery, hood in rows
+         decode_elevation(ele) if ele else None, gain, loss, scenery, hood, no_sw]
+        for eid, sid, a, b, hw, length, layer, blob, ele, gain, loss, scenery, hood, no_sw in rows
     ]
     coverage = _coverage(graph)
     cases = []

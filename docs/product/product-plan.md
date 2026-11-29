@@ -469,6 +469,7 @@ score = 3·|len − D|/D + 2·|newShare − n| + 1.5·terrainMiss
 - **Python reference first.** The same cost and scoring code runs in the pipeline repository against real packs and the owner's real coverage. It produces fixtures (start, preferences, seed → edge list). The Swift port must reproduce at least 95% of each route's length on the same seed; floating-point ties make exact equality unrealistic.
 - **Safety rules, which are not preferences:**
   - Never use excluded ways.
+  - Never route along a trunk, primary or secondary road mapped with no sidewalk on either side. It still counts toward coverage.
   - Cross primary roads only at graph nodes, which are intersections.
   - Show a one-line note on S20: "Routes are generated from map data. Use your judgement about traffic and safety."
 

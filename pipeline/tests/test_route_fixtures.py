@@ -67,3 +67,11 @@ def test_cases_cover_the_preferences(fixture):
             assert arcs[0][1:3] == arcs[-1][3:5] == r["waypoints"][0]
             assert sum(a[5] for a in arcs) == pytest.approx(r["length_m"])
     assert "costs.MIN_FACTOR" in fixture["constants"] and "loops.K" in fixture["constants"]
+
+
+def test_no_route_uses_a_road_without_a_sidewalk(fixture):
+    banned = {row[0] for row in fixture["pack_edges"] if row[13]}
+    assert banned  # the western half of Grand Avenue
+    for case in fixture["cases"]:
+        for route in case["routes"]:
+            assert not {arc[0] for arc in route["arcs"]} & banned, case["name"]
