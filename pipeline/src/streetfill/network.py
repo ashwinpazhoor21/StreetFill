@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from .geo import LatLon, haversine_m
 from .osm import ALL_LAYERS, PATH, STREET, OsmData, Way, _is_yes, lacks_sidewalk, layered_ways
+from .sidepaths import find_sidepaths
 
 #: Road classes from most to least important; a street takes its top class.
 CLASS_RANK = (
@@ -70,6 +71,7 @@ class Street:
 class Network:
     streets: list[Street]
     edges: list[Edge]
+    sidepaths: list[int] = field(default_factory=list)  # OSM ids of paths left out as sidepaths
 
 
 def normalize_name(name: str) -> str:
@@ -118,9 +120,13 @@ def build_network(data: OsmData, layers: tuple[str, ...] = ALL_LAYERS) -> Networ
     * path and steps ways split at their ends, at nodes shared with other path or
       steps ways, and where they touch a street.
 
-    Joining paths to streets for routing is a routing-graph concern (#14).
+    Paths mapped beside a street as their own way are left out like sidewalks
+    (``streetfill.sidepaths``). Joining paths to streets for routing is a
+    routing-graph concern (#14).
     """
     ways = sorted(layered_ways(data, layers), key=lambda wl: wl[0].id)
+    sidepaths = find_sidepaths(data, ways) if PATH in layers else set()
+    ways = [(w, layer) for w, layer in ways if not (layer == PATH and w.id in sidepaths)]
     runs_by_way = [(w, layer, _present_runs(w, data.nodes)) for w, layer in ways]
 
     street_count: Counter[int] = Counter()
@@ -174,4 +180,4 @@ def build_network(data: OsmData, layers: tuple[str, ...] = ALL_LAYERS) -> Networ
                         street.length_m += length
                     start = i
 
-    return Network(streets=[s for s in streets.values() if s.edge_ids], edges=edges)
+    return Network(streets=[s for s in streets.values() if s.edge_ids], edges=edges, sidepaths=sorted(sidepaths))
