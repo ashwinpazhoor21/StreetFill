@@ -439,10 +439,10 @@ cost(e) = length(e) × max(0.15, 1 + T(e) + Q(e) + R(e) − N(e) − V(e))
 1. **Snap the start** to the nearest point on a street or path within 150 m, splitting that edge there if the point is mid-block.
 2. **Radius.** For a target distance D: `r = 1.1 · D / (2π)`.
 3. **Waypoints.** For each of K = 24 bearings θ (evenly spaced plus jitter), place waypoint W1 at distance r on bearing θ and W2 at bearing θ + 60° (±15° jitter).
-4. **Snap waypoints to rewarding nodes.** Snap each waypoint to the highest-reward node within 200 m, where reward = new edges nearby + selected scenery + highlights.
+4. **Snap waypoints to rewarding nodes.** Snap each waypoint to the highest-reward node within 200 m, where reward = new edges nearby + selected scenery + highlights. With no node within 200 m, use the nearest node within r/2. Only nodes reachable from the start count.
 5. **Scenery pull.** If Waterfront is selected and a water-flagged edge lies within D/2, one waypoint in that sector moves onto it. The same applies to Parks and Landmarks, using the nearest qualifying highlight.
 6. **Path.** A* for S → W1 → W2 → S, with the reuse penalty applied to later legs. The heuristic is straight-line distance × 0.15, which stays admissible because 0.15 is the minimum multiplier.
-7. **Distance fit.** If the length misses D by more than 5%, scale r by D ÷ length and retry, up to 3 times.
+7. **Distance fit.** If the length misses D by more than 5%, scale r by D ÷ length and retry, up to 3 times; once one attempt is short and one long, interpolate r between them.
 8. **Out-and-back.** One waypoint at D/2; the return either reuses the outbound path or takes a parallel street (penalty 1.0).
 
 ### 6.4 Scoring and choosing three
