@@ -110,3 +110,33 @@ def test_start_mid_block_on_a_long_road(tmp_path):
     for c in cands:
         assert PROJ.to_xy(g.coords[c.waypoints[0]]) == pytest.approx((600, 0), abs=0.5) and closed(g, c)
     assert any(abs(c.length_m - 3200) < 1 for c in cands)  # once round the block, from where the runner stands
+
+
+def test_next_radius_closes_in_once_bracketed():
+    from streetfill.loops import _next_radius
+
+    assert _next_radius([(1000, 4000)], 5000) == pytest.approx(1250)  # short: scale up
+    assert _next_radius([(1000, 6000)], 5000) == pytest.approx(1000 * 5000 / 6000)  # long: scale down
+    # one short and one long: interpolate between the closest of each, not overshoot again
+    assert _next_radius([(1000, 4000), (1300, 6000), (1200, 5500)], 5000) == pytest.approx(1000 + 1000 * 200 / 1500)
+
+
+def test_waypoints_skip_streets_the_start_cannot_reach(tmp_path):
+    # a 1.2 km square of streets, and an island of streets 150 m away that no way joins
+    # (mapped as 300 m ways, so there is a node every 300 m and none in the middle)
+    corners = [(0, 0), (1200, 0), (1200, 1200), (0, 1200), (0, 0)]
+    pts = [(a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4)
+           for a, b in zip(corners, corners[1:]) for k in range(4)] + [(0, 0)]
+    lines = [(i + 1, {"highway": "residential", "name": f"Side {i // 4}"}, [p, q])
+             for i, (p, q) in enumerate(zip(pts, pts[1:]))]
+    lines.append((99, {"highway": "residential", "name": "Island"}, [(1350, 300), (1350, 900)]))
+    g = graph_of(make(lines), tmp_path)
+    from streetfill.loops import _area
+
+    s = g.snap_start(PROJ.to_latlon((600, 0)))
+    area = _area(g, s, 3000)
+    island = {i for i in range(len(g.coords)) if PROJ.to_xy(g.coords[i])[0] > 1300}
+    assert island and not island & area
+    cands = generate_candidates(g, PROJ.to_latlon((600, 0)), 4800, seed=3)
+    assert cands and all(not set(c.waypoints) & island for c in cands)
+    assert any(c.fits() for c in cands)  # round the square, with waypoints found beyond 200 m

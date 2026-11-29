@@ -11,7 +11,8 @@
    there: ``n × new share + selected-scenery share + 0.3 × highlights`` within
    75 m (up to three). New means coverage under 50%, as in scoring. With no
    preferences and no highlights every reward is 0, so this is plain nearest
-   snapping.
+   snapping. Where no node is within 200 m (open land, water, a rural road
+   with far-apart junctions) the waypoint takes the nearest node within r/2.
    **Scenery pull.** Targets are the nodes of edges flagged with Waterfront,
    and the nodes nearest the highlights for Beaches (beach), Parks (park) and
    Landmarks (landmark, historic), when that chip is selected. Only targets
@@ -22,8 +23,10 @@
    legs carry the reuse penalty on later legs, so a loop comes home a
    different way where the streets allow it.
 5. **Distance fit.** If the length misses D by more than 5%, r is scaled by
-   D ÷ length and the loop is rebuilt, up to 3 times. The closest attempt is
-   kept.
+   D ÷ length and the loop is rebuilt, up to 3 times. Once one attempt is
+   short and another long, r is interpolated between them instead, so the
+   retries close in rather than overshoot back and forth. The closest attempt
+   is kept.
 6. **Out-and-back** (``shape="out_and_back"``). One waypoint W on each
    bearing, so the run out is about D/2. W is first placed 0.8 × D/2 from the
    start in a straight line, since the streets are longer than the straight
@@ -32,6 +35,8 @@
    the same street back, and reuses the outbound path otherwise.
 7. **Search area.** Edges with both ends farther than D/2 + 0.5 mi (805 m) from
    the start are never used (6.5), which bounds the work on a big city.
+   Waypoints are only nodes the start can reach inside that area, so streets
+   cut off from it (a gated estate) never break a loop.
 
 A seed fixes the jitter, so the same start, preferences and seed always give
 the same candidates. That is what the Swift port's fixtures need (6.5).
@@ -57,6 +62,7 @@ W1_JITTER_DEG = 5.0
 W2_JITTER_DEG = 15.0
 START_SNAP_M = 150.0
 WAYPOINT_SNAP_M = 200.0
+WAYPOINT_FALLBACK = 0.5  # with no node within 200 m, the nearest within half the radius
 FIT_TOLERANCE = 0.05
 FIT_RETRIES = 3
 AREA_PAD_M = 805.0  # 0.5 mi
@@ -115,6 +121,15 @@ def _snap_xy(graph: Graph, xy: tuple[float, float], max_m: float, allowed: Abstr
         if best is None or key < best:
             best = key
     return best[2] if best else None
+
+
+def _snap_waypoint(graph: Graph, xy: tuple[float, float], r: float, allowed: AbstractSet[int],
+                   reward: Callable[[int], float]) -> int | None:
+    """6.3 step 4, with a fallback for sparse streets: the most rewarding node within 200 m, or,
+    when there is none (open land, water, a rural road with far-apart junctions), the nearest
+    node within half the radius."""
+    near = _snap_xy(graph, xy, WAYPOINT_SNAP_M, allowed, reward)
+    return near if near is not None else _snap_xy(graph, xy, WAYPOINT_FALLBACK * r, allowed)
 
 
 class NodeRewards:
@@ -185,8 +200,38 @@ def _pull(graph: Graph, start: int, targets: Sequence[int], wanted: Sequence[tup
 
 
 def _area(graph: Graph, start: int, radius_m: float) -> set[int]:
+    """Nodes within ``radius_m`` of the start that the start can reach without leaving the search area.
+
+    Streets cut off from the start (a gated estate, a fragment at the pack's
+    edge) never become waypoints, so no loop is lost to an unreachable one.
+    """
     sx, sy = graph.xy[start]
-    return {i for i in graph.nodes_near((sx, sy), radius_m) if math.dist((sx, sy), graph.xy[i]) <= radius_m}
+    disk = {i for i in graph.nodes_near((sx, sy), radius_m) if math.dist((sx, sy), graph.xy[i]) <= radius_m}
+    seen, stack = {start}, [start]
+    while stack:
+        a = stack.pop()
+        for b, _, _ in graph.adj[a]:
+            if b not in seen and (a in disk or b in disk):  # the edge is usable (see _loop)
+                seen.add(b)
+                stack.append(b)
+    return disk & seen
+
+
+def _next_radius(tried: Sequence[tuple[float, float]], distance_m: float) -> float:
+    """The radius for the next distance-fit attempt (6.3 step 7).
+
+    Once one attempt has come out short and another long, the radius is
+    interpolated between the closest of each, so retries close in on the
+    target instead of overshooting back and forth. Until then it scales by
+    D ÷ length.
+    """
+    short = [t for t in tried if t[1] < distance_m]
+    long = [t for t in tried if t[1] > distance_m]
+    r, length = tried[-1]
+    if not short or not long:
+        return r * distance_m / length
+    (r0, l0), (r1, l1) = max(short, key=lambda t: t[1]), min(long, key=lambda t: t[1])
+    return r0 + (distance_m - l0) * (r1 - r0) / (l1 - l0)
 
 
 def _loop(graph, stops, prefs, coverage, area, reuse_penalty=REUSE_PENALTY) -> tuple[list[tuple[int, bool]], float, float] | None:
@@ -251,11 +296,12 @@ def generate_candidates(
         else:
             r = TURNAROUND_FACTOR * distance_m / 2
         best: Candidate | None = None
+        tried: list[tuple[float, float]] = []  # (radius, length) of each attempt
         for attempt in range(1, FIT_RETRIES + 2):  # the first try plus up to 3 retries
             wanted = [(theta % 360, _offset(graph, s, r, theta))]
             if loop:
                 wanted.append((theta2 % 360, _offset(graph, s, r, theta2)))
-            ws = [_snap_xy(graph, xy, WAYPOINT_SNAP_M, area, reward) for _, xy in wanted]
+            ws = [_snap_waypoint(graph, xy, r, area, reward) for _, xy in wanted]
             pulled = _pull(graph, s, targets, wanted) if targets else None
             if pulled is not None and pulled[1] in {s, *ws[:pulled[0]], *ws[pulled[0] + 1:]}:
                 pulled = None  # the pull would land on the start or the other waypoint
@@ -276,7 +322,8 @@ def generate_candidates(
                 best = cand
             if cand.fits() or length <= 0:
                 break
-            r *= distance_m / length
+            tried.append((r, length))
+            r = _next_radius(tried, distance_m)
         if best is not None:
             key = tuple(best.arcs)
             if key not in seen:
