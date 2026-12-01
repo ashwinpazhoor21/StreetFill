@@ -82,3 +82,43 @@ def test_write_preview(city, tmp_path):  # noqa: F811
     assert "out-and-back" in paths[0].read_text()
     for p in paths[1:]:
         ET.parse(p)
+
+
+def label_box(c, text):
+    from streetfill.preview import LABEL_CHAR_PX, LABEL_HALF_H_PX
+    w = LABEL_CHAR_PX * len(text) / 2
+    return c[0] - w, c[1] - LABEL_HALF_H_PX, c[0] + w, c[1] + LABEL_HALF_H_PX
+
+
+def test_a_lone_number_sits_to_the_right():
+    from streetfill.preview import LABEL_RINGS_PX, place_labels
+    assert place_labels([(100.0, 100.0)], ["1"]) == [(100.0 + LABEL_RINGS_PX[0], 100.0)]
+
+
+def test_close_highlight_numbers_do_not_overlap():
+    from streetfill.preview import MARKER_HALF_PX, _overlaps, place_labels
+    markers = [(100.0, 100.0), (106.0, 101.0), (112.0, 99.0), (100.0, 112.0)]  # a few pixels apart
+    texts = ["1", "2", "3", "10"]
+    start = (130.0, 100.0)
+    centres = place_labels(markers, texts, [start])
+    boxes = [label_box(c, t) for c, t in zip(centres, texts)]
+    dots = [(x - MARKER_HALF_PX, y - MARKER_HALF_PX, x + MARKER_HALF_PX, y + MARKER_HALF_PX) for x, y in [*markers, start]]
+    for i, b in enumerate(boxes):
+        assert not any(_overlaps(b, o) for o in boxes[:i] + boxes[i + 1:])
+        assert not any(_overlaps(b, d) for d in dots)
+    assert centres == place_labels(markers, texts, [start])  # deterministic
+
+
+def test_preview_numbers_two_close_highlights_apart(city):  # noqa: F811
+    import re
+    hs = [hl(city, 1, (300, 0)), hl(city, 2, (310, 0))]  # 10 m apart on the same street
+    chosen = best_routes(city, START, 3000, highlights=hs, seed=1)
+    page = build_preview(city, chosen[:1], 3000, {}, hs)
+    found = re.findall(r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="middle" font-size="([\d.]+)">(\d+)<', page)
+    assert len(found) == 2
+    from streetfill.preview import _overlaps
+    boxes = []
+    for x, y, size, text in found:
+        unit = float(size) / 13  # map units per screen pixel
+        boxes.append(label_box((float(x) / unit, float(y) / unit - 4.5), text))
+    assert not _overlaps(*boxes)

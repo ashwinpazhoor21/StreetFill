@@ -198,6 +198,53 @@ def _view_box(graph: Graph, arcs: Arcs, frame: _Frame) -> tuple[float, float, fl
     return x0, y0, w, h
 
 
+# Highlight numbers, in screen pixels: a digit's width and the text's height at
+# 13 px, the marker's half-size (6 px radius plus half the 2 px ring), and the
+# distances from the marker's centre at which a number is tried.
+LABEL_CHAR_PX, LABEL_HALF_H_PX, MARKER_HALF_PX = 8.0, 5.5, 7.0
+LABEL_RINGS_PX = (16.0, 26.0, 40.0)
+# right first (the default), then left, above, below and the diagonals
+LABEL_ANGLES = (0.0, 180.0, 90.0, 270.0, 45.0, 135.0, 315.0, 225.0)
+
+Box = tuple[float, float, float, float]
+
+
+def _overlaps(a: Box, b: Box) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def place_labels(markers: Sequence[XY], texts: Sequence[str], others: Sequence[XY] = ()) -> list[XY]:
+    """Centres for the numbers beside ``markers`` (screen pixels, y down).
+
+    Each number takes the first position around its marker, nearest ring first,
+    whose box clears every marker (``markers`` and ``others``, such as the
+    start) and every number already placed; with none clear it goes to the
+    right. Deterministic, so the same route gives the same preview.
+    """
+    dots = [(x - MARKER_HALF_PX, y - MARKER_HALF_PX, x + MARKER_HALF_PX, y + MARKER_HALF_PX)
+            for x, y in (*markers, *others)]
+    placed: list[Box] = []
+    out: list[XY] = []
+    for (mx, my), text in zip(markers, texts):
+        half_w = LABEL_CHAR_PX * len(text) / 2
+        choice = None
+        for r in LABEL_RINGS_PX:
+            for a in LABEL_ANGLES:
+                cx, cy = mx + r * math.cos(math.radians(a)), my - r * math.sin(math.radians(a))
+                box = (cx - half_w, cy - LABEL_HALF_H_PX, cx + half_w, cy + LABEL_HALF_H_PX)
+                if not any(_overlaps(box, o) for o in (*dots, *placed)):
+                    choice = (cx, cy), box
+                    break
+            if choice:
+                break
+        if choice is None:
+            cx, cy = mx + LABEL_RINGS_PX[0], my
+            choice = (cx, cy), (cx - half_w, cy - LABEL_HALF_H_PX, cx + half_w, cy + LABEL_HALF_H_PX)
+        out.append(choice[0])
+        placed.append(choice[1])
+    return out
+
+
 def _route_svg(graph: Graph, arcs: Arcs, frame: _Frame, coverage, stops: Sequence[Stop], start: int,
                unit: float) -> str:
     """``unit`` is the size of one screen pixel in map units, so markers keep their size at any zoom."""
@@ -214,12 +261,14 @@ def _route_svg(graph: Graph, arcs: Arcs, frame: _Frame, coverage, stops: Sequenc
     sx, sy = frame.pt(graph.xy[start]).split(",")
     out.append(f'<circle class="start" cx="{sx}" cy="{sy}" r="{6 * unit:.2f}" stroke-width="{2 * unit:.2f}">'
                '<title>Start</title></circle>')
-    for i, s in enumerate(stops, 1):
-        x, y = frame.pt(s.highlight.xy).split(",")
+    marks = [frame.xy(s.highlight.xy) for s in stops]
+    centres = place_labels([(x / unit, y / unit) for x, y in marks], [str(i) for i in range(1, len(stops) + 1)],
+                           [(float(sx) / unit, float(sy) / unit)])
+    for i, (s, (x, y), (lx, ly)) in enumerate(zip(stops, marks, centres), 1):
         label = html.escape(f"{s.highlight.name} · mile {s.at_m / M_PER_MI:.1f}")
-        out.append(f'<g class="hl"><circle cx="{x}" cy="{y}" r="{6 * unit:.2f}" stroke-width="{2 * unit:.2f}">'
-                   f'<title>{label}</title></circle><text x="{float(x) + 9 * unit:.1f}" y="{float(y) + 4 * unit:.1f}" '
-                   f'font-size="{13 * unit:.2f}">{i}</text></g>')
+        out.append(f'<g class="hl"><circle cx="{x:.1f}" cy="{y:.1f}" r="{6 * unit:.2f}" stroke-width="{2 * unit:.2f}">'
+                   f'<title>{label}</title></circle><text x="{lx * unit:.1f}" y="{(ly + 4.5) * unit:.1f}" '
+                   f'text-anchor="middle" font-size="{13 * unit:.2f}">{i}</text></g>')
     return "\n".join(out)
 
 
