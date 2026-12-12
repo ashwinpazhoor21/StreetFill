@@ -6,7 +6,7 @@ StreetFill tracks which streets in your city you have covered on foot and plans 
 
 The iPhone app is in development. What exists today is the Python reference implementation in [`pipeline/`](pipeline/): the street-data pipeline, the matcher and the route generator, about 7,300 lines with 398 tests. The Swift app will be ported from it, and shared fixtures keep the two in agreement.
 
-![Route preview: a 4.91 mile loop through Lincoln Park, Chicago](docs/assets/route-preview.png)
+<img src="docs/assets/route-preview.png" alt="Route preview: a 4.91 mile loop through Lincoln Park, Chicago" width="620">
 
 *Output of `streetfill routes` for a 5 mile loop in Lincoln Park, Chicago, preferring parks and water. Map data © OpenStreetMap contributors.*
 
